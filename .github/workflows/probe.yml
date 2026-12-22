@@ -1,0 +1,18 @@
+name: probe
+on:
+  push:
+    branches: [rebuild]
+    paths: ['probe/**']
+permissions:
+  contents: write
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install -q requests && python probe/probe.py
+      - run: |
+          git config user.name "GitHub Action Bot"; git config user.email "action@github.com"
+          git add probe && git commit -qm "probe result" && git push
