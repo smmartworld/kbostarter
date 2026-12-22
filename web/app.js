@@ -396,10 +396,12 @@ async function render() {
   const t = new Date(S.index.updatedAt);
   $('#updated').textContent = `${t.toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' })} 갱신`;
 }
-const describe = (c) => ({
-  우천취소: `${slash(c.date)} ${c.team} 경기 취소`, '선발 지정': `${slash(c.date || '')} ${c.team} ${c.player} 선발`,
-  '휴식/말소': `${c.player} ${slash(c.date || '')}까지 휴식`, '로테이션 제외': `${c.player} 제외`,
-}[c.type]);
+function describe(c) {
+  if (c.type === '우천취소') return `${slash(c.date)} ${c.team} 경기 취소`;
+  if (c.type === '선발 지정') return `${slash(c.date)} ${c.team} ${c.player} 선발`;
+  if (c.type === '휴식/말소') return `${c.player} ${slash(c.date)}까지 휴식`;
+  return `${c.player} 제외`;
+}
 
 document.addEventListener('click', async (e) => {
   if (e.target === sheet) return sheet.close();
