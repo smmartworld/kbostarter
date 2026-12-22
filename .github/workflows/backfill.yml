@@ -1,18 +1,19 @@
-name: probe
+name: 과거 명단 채우기
 on:
   push:
     branches: [rebuild]
-    paths: ['probe/**']
+    paths: ['collector/roster.py']
 permissions:
   contents: write
 jobs:
-  p:
+  run:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
-      - run: pip install -q requests && python probe/probe.py
+      - run: pip install -q requests && python collector/roster.py 2026-03-27 2026-10-12
       - run: |
           git config user.name "GitHub Action Bot"; git config user.email "action@github.com"
-          git add probe && git commit -qm "probe result" && git push
+          git add data && git commit -qm "2026 등록 명단 수집" && git pull --rebase && git push
