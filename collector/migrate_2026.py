@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from common import ROOT, TEAMS  # noqa: E402
+from common import DATA, ROOT, TEAMS  # noqa: E402
 from games import FIELDS, save  # noqa: E402
 
 STATUS = {"우천취소": "취소"}
@@ -26,3 +26,17 @@ for r in rows:
     games[g["id"]] = g
 save(2026, games)
 print(len(games), "경기")
+
+# 투수 심화 기록: 예전 파일에는 팀이 없어서 등판 기록으로 팀을 찾고, 여러 팀에 같은 이름이 있으면 뺀다
+teams = {}
+for g in games.values():
+    for side, t in (("a", g["away"]), ("h", g["home"])):
+        if g[side + "_sp"]:
+            teams.setdefault(g[side + "_sp"], set()).add(t)
+with (DATA / "pitchers_2026.csv").open("w", encoding="utf-8-sig", newline="") as f:
+    w = csv.writer(f, lineterminator="\n")
+    w.writerow(["team", "name", "pid", "war", "fip", "k", "bb"])
+    for r in csv.DictReader((ROOT / "pitcher_advanced_stats.csv").open(encoding="utf-8-sig")):
+        t = teams.get(r["선발투수"], set())
+        if len(t) == 1:
+            w.writerow([*t, r["선발투수"], "", r["WAR"], r["FIP"], r["K%"], r["BB%"]])

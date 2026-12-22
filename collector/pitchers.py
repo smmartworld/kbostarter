@@ -4,6 +4,7 @@
 """
 import csv
 import sys
+import time
 from pathlib import Path
 
 import requests
@@ -33,14 +34,22 @@ def team_of(p):
     return ""
 
 
+def get(url):
+    for attempt in range(3):
+        try:
+            res = requests.get(url, timeout=30, headers={"User-Agent": UA, "Referer": "https://m.sports.naver.com/"})
+            res.raise_for_status()
+            return res
+        except requests.RequestException:
+            if attempt == 2:
+                raise
+            time.sleep(5)
+
+
 def fetch(season):
     players, seen = [], set()
     for page in range(1, 6):
-        res = requests.get(URL.format(season=season, page=page), timeout=15,
-                           headers={"User-Agent": UA, "Referer": "https://m.sports.naver.com/"})
-        if page > 1 and not res.ok:
-            break
-        res.raise_for_status()
+        res = get(URL.format(season=season, page=page))
         rows = (res.json().get("result") or {}).get("seasonPlayerStats") or []
         fresh = [p for p in rows if (p.get("playerId"), p.get("playerName"), team_of(p)) not in seen]
         seen |= {(p.get("playerId"), p.get("playerName"), team_of(p)) for p in fresh}
