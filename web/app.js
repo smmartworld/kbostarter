@@ -7,7 +7,7 @@ const TEAMS = {
 const WEEK = ['일', '월', '화', '수', '목', '금', '토'];
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-const logo = (t, cls = '') => `<img class="logo ${cls}" src="/logos/${TEAMS[t][0]}.png" alt="">`;
+const logo = (t, cls = '') => `<img class="logo ${cls}" src="logos/${TEAMS[t][0]}.png" alt="">`;
 const pct = (p) => `${Math.round(p * 100)}%`;
 
 // 기기마다 응원팀과 가정만 기억한다. 저장소를 못 쓰는 환경이면 그냥 기억하지 않는다.
@@ -29,7 +29,7 @@ const getJson = async (p) => {
   return r.json();
 };
 async function loadSeason(y) {
-  return (S.seasons[y] ??= await getJson(y === 'replay' ? '/data/replay.json' : `/data/season-${y}.json`));
+  return (S.seasons[y] ??= await getJson(y === 'replay' ? 'data/replay.json' : `data/season-${y}.json`));
 }
 const cur = () => S.seasons[S.replay ? 'replay' : S.season];
 const today = () => (S.replay && cur()?.today) || new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
@@ -67,14 +67,32 @@ function seasonLine(team, name, before) {
   const list = startsBy(team, name, before).filter((g) => g.status === '종료');
   const sum = (k) => list.reduce((t, g) => t + (g.line[k] ?? 0), 0);
   const o = list.reduce((t, g) => t + outs(g.line.ip), 0);
-  const adv = cur().pitchers[`${team}|${name}`] || {};
-  const f = (v, d) => (v === null || v === undefined ? null : v.toFixed(d));
+  const f = (v, d) => (Number.isFinite(v) ? v.toFixed(d) : null);
+  const tbf = sum('tbf');
   return {
     n: list.length, ip: ipText(o),
-    era: o ? f((sum('er') * 27) / o, 2) : null,
-    whip: o ? f(((sum('h') + sum('bb')) * 3) / o, 2) : null,
-    fip: f(adv.fip, 2), k: f(adv.k, 1), bb: f(adv.bb, 1), war: f(adv.war, 2),
+    era: f((sum('er') * 27) / o, 2),
+    whip: f(((sum('h') + sum('bb')) * 3) / o, 2),
+    fip: tbf ? f(rawFip(sum('hr'), sum('bb'), sum('k'), o) + fipConstant(), 2) : null,
+    k: tbf ? f((100 * sum('k')) / tbf, 1) : null,
+    bb: tbf ? f((100 * sum('bb')) / tbf, 1) : null,
   };
+}
+const rawFip = (hr, bb, k, o) => ((13 * hr + 3 * bb - 2 * k) * 3) / o;
+/** 리그 전체 선발의 FIP 평균이 평균자책점과 같아지도록 맞추는 상수 */
+function fipConstant() {
+  return (cache.fip ??= (() => {
+    const t = { er: 0, hr: 0, bb: 0, k: 0, o: 0 };
+    for (const g of games()) {
+      if (g.status !== '종료') continue;
+      for (const l of [g.a, g.h]) {
+        if (!l.tbf) continue;
+        for (const k of ['er', 'hr', 'bb', 'k']) t[k] += l[k] ?? 0;
+        t.o += outs(l.ip);
+      }
+    }
+    return t.o ? (t.er * 27) / t.o - rawFip(t.hr, t.bb, t.k, t.o) : NaN;
+  })());
 }
 const restOf = (list, i) => (i > 0 ? list[i].day - list[i - 1].day - 1 : null);
 
@@ -222,14 +240,13 @@ function bars(g, a, h) {
 function compare(g, a, h) {
   if (!a.name && !h.name) return '';
   const x = a.name ? seasonLine(a.team, a.name, g.date) : {}, y = h.name ? seasonLine(h.team, h.name, g.date) : {};
-  const old = cur().season === 2026;
-  const rows = [['선발 등판', 'n', 0], ['이닝', 'ip', 0], ['평균자책점', 'era', -1], [old ? 'WHIP (사구 포함)' : 'WHIP', 'whip', -1],
-    ['FIP', 'fip', -1], ['삼진율', 'k', 1, '%'], ['볼넷율', 'bb', -1, '%'], ['WAR', 'war', 1]];
+  const rows = [['선발 등판', 'n', 0], ['이닝', 'ip', 0], ['평균자책점', 'era', -1], ['WHIP', 'whip', -1],
+    ['FIP', 'fip', -1], ['삼진율', 'k', 1, '%'], ['사사구율', 'bb', -1, '%']];
   const has = ([, k]) => (x[k] ?? null) !== null || (y[k] ?? null) !== null;
   const cell = (v, w, better, u = '') => `<td class="${better && v && w && (better > 0 ? +v > +w : +v < +w) ? 'best' : ''}">${v === null || v === undefined ? '-' : v + u}</td>`;
   return `<section><h3>시즌 기록</h3><table class="vs-table"><thead class="sr"><tr><th>${esc(a.name)}</th><th>항목</th><th>${esc(h.name)}</th></tr></thead><tbody>${rows.filter(has).map(([t, k, b, u]) =>
     `<tr>${cell(x[k], y[k], b, u)}<th scope="row">${t}</th>${cell(y[k], x[k], b, u)}</tr>`).join('')}</tbody></table>
-    <p class="fine">등판·이닝·평균자책점·WHIP는 이 경기 전까지의 선발 등판 기준, 나머지는 시즌 전체 기준이에요.</p></section>`;
+    <p class="fine">이 경기 전까지의 선발 등판만 계산했어요. WHIP에는 몸에 맞는 공이 포함돼 공식 기록보다 조금 높아요.</p></section>`;
 }
 
 function startTable(team, name, before, n) {
@@ -350,7 +367,7 @@ function pitcher(team, name) {
   const offDay = cur().off[team]?.[name];
   const v = (t, x, u = '') => x === null ? '' : `<div><dt>${t}</dt><dd>${x + u}</dd></div>`;
   open(`<div class="p-head">${logo(team, 'big')}<div><h2>${esc(name)}</h2><p>${team}${offDay ? `, ${slash(offDay)} 1군 말소` : ''}</p></div></div>
-    <dl class="stats">${v('등판', s.n)}${v('이닝', s.ip)}${v('ERA', s.era)}${v('WHIP', s.whip)}${v('FIP', s.fip)}${v('삼진율', s.k, '%')}${v('볼넷율', s.bb, '%')}${v('WAR', s.war)}</dl>
+    <dl class="stats">${v('등판', s.n)}${v('이닝', s.ip)}${v('ERA', s.era)}${v('WHIP', s.whip)}${v('FIP', s.fip)}${v('삼진율', s.k, '%')}${v('사사구율', s.bb, '%')}</dl>
     ${startTable(team, name, before, 8)}
     ${can ? `<h3>가정해보기</h3><div class="row"><button class="btn" data-as="start" data-team="${team}" data-name="${esc(name)}">이 경기 선발로</button>
       <button class="btn" data-as="rest" data-team="${team}" data-name="${esc(name)}">10일 휴식</button><button class="btn" data-as="out" data-team="${team}" data-name="${esc(name)}">로테이션에서 제외</button></div>` : ''}`);
@@ -387,7 +404,7 @@ function defaultDate() {
 async function render() {
   const app = $('#app');
   document.documentElement.style.setProperty('--my', TEAMS[S.team][1]);
-  $('#myLogo').src = `/logos/${TEAMS[S.team][0]}.png`;
+  $('#myLogo').src = `logos/${TEAMS[S.team][0]}.png`;
   for (const a of document.querySelectorAll('.tabs a')) a.toggleAttribute('aria-current', a.dataset.tab === S.tab);
   const box = $('#assume');
   box.hidden = !S.assume.length;
@@ -451,7 +468,7 @@ $('#myTeam').addEventListener('change', (e) => { S.team = e.target.value; store.
 addEventListener('hashchange', route);
 
 try {
-  [S.index, S.model] = await Promise.all([getJson('/data/index.json'), getJson('/model.json')]);
+  [S.index, S.model] = await Promise.all([getJson('data/index.json'), getJson('model.json')]);
   S.season = S.index.seasons.at(-1);
   await loadSeason(S.season);
   await route();

@@ -18,7 +18,7 @@ const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
 const line = (r, s) => {
   const o = {};
   for (const k of ['sp', 'pid', 'ip']) if (r[`${s}_${k}`]) o[k] = r[`${s}_${k}`];
-  for (const k of ['np', 'h', 'bb', 'hbp', 'er']) if (r[`${s}_${k}`] !== '') o[k] = +r[`${s}_${k}`];
+  for (const k of ['np', 'tbf', 'h', 'bb', 'er', 'k', 'hr']) if (r[`${s}_${k}`]) o[k] = +r[`${s}_${k}`];
   return o;
 };
 
@@ -48,12 +48,6 @@ for (const season of seasons) {
       off[t] = Object.fromEntries(Object.entries(offRoster(roster, t, dayNum(last))).map(([n, d]) => [n, isoDay(d)]));
     }
   }
-  const pitchers = {};
-  for (const p of csv(`data/pitchers_${season}.csv`)) {
-    const key = `${p.team}|${p.name}`;
-    // 같은 팀 동명이인은 누구 기록인지 알 수 없으므로 보여주지 않는다
-    pitchers[key] = key in pitchers ? null : { war: num(p.war), fip: num(p.fip), k: num(p.k), bb: num(p.bb) };
-  }
   let accuracy = null;
   if (season === model.trainedOn) {
     if (existsSync(file(`data/accuracy_${season}.json`))) accuracy = readJson(`data/accuracy_${season}.json`);
@@ -61,7 +55,7 @@ for (const season of seasons) {
     accuracy = { season, method: 'live', ...evaluate(loadGames(season), roster, () => model.weights, { compare: true }) };
   }
   if (write(`web/data/season-${season}.json`, {
-    season, games, off, pitchers, accuracy,
+    season, games, off, accuracy,
     rosterDate: last ?? null,
     changes: overrides.filter((o) => !o.date || o.date.startsWith(String(season))),
   })) changed = true;
