@@ -167,12 +167,15 @@ function choose(future, res) {
     else for (const r of res[f.id].ranked) if (r.name !== OTHER) cells.push({ f, r });
   }
   cells.sort((a, b) => b.r.p - a.r.p);
+  const best = (f) => res[f.id].ranked.find((r) => r.name !== OTHER);
   for (const { f, r } of cells) {
-    if (res[f.id].pick) continue;
+    if (res[f.id].pick || r.p < best(f).p / 2) continue;
     if ((used.get(r.name) || []).some((d) => Math.abs(d - f.day) <= 4)) continue;
     res[f.id].pick = r.name;
     put(r.name, f.day);
   }
+  // 마땅한 후보가 남지 않은 날은 대체 선발을 포함해 확률이 가장 높은 쪽
+  for (const f of future) res[f.id].pick ??= res[f.id].ranked[0]?.name ?? null;
 }
 
 /** 가장 최근 등판 이후 비로 취소된 경기에 예고돼 있던 선발. */

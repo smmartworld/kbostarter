@@ -97,6 +97,7 @@ function starter(g, side) {
   const p = preds(team)[g.id];
   const top = p?.ranked?.find((x) => x.name === p.pick);
   if (!top) return { team, name: null, kind: 'none', label: '미정' };
+  if (top.name === OTHER) return { team, name: null, kind: 'other', p: top.p, label: `대체 선발 예상 ${pct(top.p)}`, top, ranked: p.ranked };
   return { team, name: top.name, kind: 'pred', p: top.p, label: `예측 ${pct(top.p)}`, top, ranked: p.ranked };
 }
 
@@ -185,7 +186,7 @@ function duel(g) {
     const top = s.top;
     const list = s.name ? startsBy(s.team, s.name, g.date) : [];
     const rest = list.length ? dayNum(g.date) - list.at(-1).day - 1 : null;
-    const why = done ? today1 : top ? reason(top, g.date) : s.name && rest !== null ? `${rest}일 휴식` : '';
+    const why = done ? today1 : top && s.name ? reason(top, g.date) : s.name && rest !== null ? `${rest}일 휴식` : '';
     return `<div class="half" style="--team:${TEAMS[s.team][1]}">
       <div class="t">${logo(s.team, 'big')}<span>${s.team}</span></div>
       ${s.name
@@ -283,7 +284,7 @@ function viewRotation() {
     const cell = (g, old) => {
       if (!g) return '<td></td>';
       const s = starter(raw.get(g.id), g.home ? 'h' : 'a');
-      return `<td class="${old ? 'past' : s.kind}"><button data-go="${g.date}" data-focus="${g.id}"><small>${slash(g.date)} ${g.home ? '' : '@'}${g.opp}</small><b>${esc(s.name || '미정')}</b><i>${old ? '' : s.kind === 'pred' ? pct(s.p) : s.name ? s.label.replace(' 선발', '') : ''}</i></button></td>`;
+      return `<td class="${old ? 'past' : s.kind}"><button data-go="${g.date}" data-focus="${g.id}"><small>${slash(g.date)} ${g.home ? '' : '@'}${g.opp}</small><b>${esc(s.name || '미정')}</b><i>${old ? '' : s.p ? pct(s.p) : s.name ? s.label.replace(' 선발', '') : ''}</i></button></td>`;
     };
     const pad = (a, front) => { const e = Array(5 - a.length).fill(null); return front ? [...e, ...a] : [...a, ...e]; };
     return `<tr${t === S.team ? ' class="mine"' : ''}><th scope="row">${logo(t)}<span>${t}</span></th>${pad(past, true).map((g) => cell(g, true)).join('')}${pad(next).map((g) => cell(g, false)).join('')}</tr>`;
