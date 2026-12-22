@@ -1,4 +1,4 @@
-﻿id,date,no,time,venue,away,home,status,as,hs,a_sp,a_pid,a_ip,a_np,a_h,a_bb,a_hbp,a_er,a_k,a_hr,h_sp,h_pid,h_ip,h_np,h_h,h_bb,h_hbp,h_er,h_k,h_hr
+﻿id,date,no,time,venue,away,home,status,as,hs,a_sp,a_pid,a_ip,a_np,a_tbf,a_h,a_bb,a_er,a_k,a_hr,h_sp,h_pid,h_ip,h_np,h_tbf,h_h,h_bb,h_er,h_k,h_hr
 20270320HHLG0,2027-03-20,0,14:00,잠실,한화,LG,예정,,,,,,,,,,,,,,,,,,,,,,
 20270320LTSK0,2027-03-20,0,14:00,문학,롯데,SSG,예정,,,,,,,,,,,,,,,,,,,,,,
 20270320NCSS0,2027-03-20,0,14:00,대구,NC,삼성,예정,,,,,,,,,,,,,,,,,,,,,,
