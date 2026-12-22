@@ -17,7 +17,7 @@ const store = {
 };
 
 const S = {
-  index: null, model: null, seasons: {}, season: null, replay: false,
+  index: null, model: null, seasons: {}, season: null, replay: false, month: null, fold: store.get('fold', false),
   team: store.get('team', '삼성'), assume: [], tab: 'game', date: null, focus: null,
 };
 if (!TEAMS[S.team]) S.team = '삼성';
@@ -41,7 +41,14 @@ function games() {
 }
 function preds(team) {
   return ((cache.preds ??= {})[team] ??= forecast(games(), team, {
-    off: cur().off[team], changes: changes(), weights: S.model.weights, today: today(),
+    off: cur().off[team], changes: changes(), weights: S.model.weights, today: today(), count: NEAR,
+  }));
+}
+// 열 경기를 넘어가면 이름을 맞힐 확률이 20% 아래라, 한 명을 짚지 않고 후보와 예상 전력만 보여준다
+const NEAR = 10;
+function farPreds(team) {
+  return ((cache.far ??= {})[team] ??= forecast(games(), team, {
+    off: cur().off[team], changes: changes(), weights: S.model.weights, today: today(), count: 150, sims: 120,
   }));
 }
 function setAssume(list) {
@@ -67,8 +74,11 @@ function seasonLine(team, name, before) {
   const o = list.reduce((t, g) => t + outs(g.line.ip), 0);
   const f = (v, d) => (Number.isFinite(v) ? v.toFixed(d) : null);
   const tbf = sum('tbf');
+  const era = (sum('er') * 27) / o;
+  const fip = rawFip(sum('hr'), sum('bb'), sum('k'), o) + fipConstant();
   return {
     n: list.length, ip: ipText(o),
+    war: tbf ? f((o / 27) * warRate(era, fip), 1).replace('-0.0', '0.0') : null,
     era: f((sum('er') * 27) / o, 2),
     whip: f(((sum('h') + sum('bb')) * 3) / o, 2),
     fip: tbf ? f(rawFip(sum('hr'), sum('bb'), sum('k'), o) + fipConstant(), 2) : null,
@@ -92,6 +102,55 @@ function fipConstant() {
     return t.o ? (t.er * 27) / t.o - rawFip(t.hr, t.bb, t.k, t.o) : NaN;
   })());
 }
+/**
+ * 9이닝당 WAR 추정치. KBO는 WAR을 제공하지 않아서, 2026시즌 네이버 WAR에 맞춘 식을 쓴다.
+ * 선발 15경기 이상 45명 기준 상관 0.98, 평균 오차 0.2.
+ */
+const warRate = (era, fip) => 0.618 - 0.044 * era - 0.065 * fip;
+
+/**
+ * day 이전 등판으로 계산한 리그 선발들의 전력. 이닝이 적은 투수는 리그 평균 60이닝을 섞어 과대평가를 막는다.
+ * { rate: { '팀|이름': 값 }, sorted: [높은 순], rest: 대체 선발 수준 }
+ */
+function power(before) {
+  return ((cache.power ??= {})[before] ??= (() => {
+    const by = {}, all = { o: 0, er: 0, hr: 0, bb: 0, k: 0 };
+    for (const g of games()) {
+      if (g.status !== '종료' || g.date >= before) continue;
+      for (const [l, t] of [[g.a, g.away], [g.h, g.home]]) {
+        if (!l.tbf) continue;
+        const c = (by[`${t}|${l.sp}`] ??= { n: 0, o: 0, er: 0, hr: 0, bb: 0, k: 0 });
+        c.n++;
+        for (const x of [c, all]) { x.o += outs(l.ip); for (const k of ['er', 'hr', 'bb', 'k']) x[k] += l[k] ?? 0; }
+      }
+    }
+    if (!all.o) return null;
+    const value = (c) => (c.o ? warRate((c.er * 27) / c.o, rawFip(c.hr, c.bb, c.k, c.o) + fipConstant()) : 0);
+    const avg = value(all), rate = {}, few = { o: 0, er: 0, hr: 0, bb: 0, k: 0 };
+    for (const [key, c] of Object.entries(by)) {
+      if (c.n >= 3) rate[key] = (value(c) * c.o + avg * 180) / (c.o + 180);
+      else for (const k in few) few[k] += c[k];
+    }
+    return { rate, sorted: Object.values(rate).sort((a, b) => b - a), rest: few.o ? value(few) : avg };
+  })());
+}
+/** 선발 한 명의 전력 순위. */
+function rankText(team, date, name) {
+  const t = power(date);
+  if (!t || t.sorted.length < 20) return '';
+  const v = t.rate[`${team}|${name}`];
+  return v === undefined ? '전력 순위는 3경기부터' : `전력 ${t.sorted.length}명 중 ${t.sorted.filter((x) => x > v).length + 1}위`;
+}
+/** 최근 열 번의 선발을 평균 낸 로테이션 전력의 구단 순위. 누가 나올지 모르는 먼 경기에 쓴다. */
+function rotationText(team) {
+  const t = power(today());
+  if (!t) return '';
+  const avg = (cache.rotation ??= Object.fromEntries(Object.keys(TEAMS).map((x) => {
+    const l = startsOf(teamGames(games(), x)).slice(-10);
+    return [x, l.reduce((v, st) => v + (t.rate[`${x}|${st.sp}`] ?? t.rest), 0) / (l.length || 1)];
+  })));
+  return `로테이션 전력 10팀 중 ${Object.values(avg).filter((v) => v > avg[team]).length + 1}위`;
+}
 const restOf = (list, i) => (i > 0 ? list[i].day - list[i - 1].day - 1 : null);
 
 // ── 표현 ─────────────────────────────────────────────────────────────────
@@ -111,6 +170,7 @@ function starter(g, side) {
   }
   if (g.status === '취소') return { team, name: null, kind: 'none', label: '취소' };
   const p = preds(team)[g.id];
+  if (!p && g.status === '예정' && g.date >= today() && startsOf(teamGames(games(), team)).length >= 5) return { team, name: null, kind: 'far', label: '아직 후보 단계' };
   const top = p?.ranked?.find((x) => x.name === p.pick);
   if (!top) return { team, name: null, kind: 'none', label: '미정' };
   if (top.name === OTHER) return { team, name: null, kind: 'other', p: top.p, label: `대체 선발 예상 ${pct(top.p)}`, top, ranked: p.ranked };
@@ -136,27 +196,33 @@ const statusText = (g) => ({
 }[g.status] ?? (g.date < today() ? '결과 확인 중' : g.time || '예정'));
 
 // ── 경기 화면 ────────────────────────────────────────────────────────────
-function weekStrip() {
-  const sel = dayNum(S.date);
-  const first = sel - new Date(S.date + 'T00:00:00Z').getUTCDay();
+function calendar() {
   const mine = new Map(teamGames(games(), S.team).map((g) => [g.date, g]));
   const raw = new Map(games().map((g) => [g.id, g]));
-  const cells = [];
-  for (let i = 0; i < 7; i++) {
-    const d = isoDay(first + i);
-    cells.push(dayCell(d, mine.get(d), raw, WEEK[i]));
-  }
-  return `<div class="dates">
-    <div class="dates-head">
-      <button class="month" data-act="calendar">${+S.date.slice(0, 4)}년 ${+S.date.slice(5, 7)}월<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 4.5 6 8.5l4-4"/></svg></button>
-      <div class="steps">
-        ${S.date !== today() && inSeason(today()) ? `<button class="text" data-go="${today()}">오늘</button>` : ''}
-        <button class="arrow" data-go="${isoDay(sel - 7)}" aria-label="지난주"><svg viewBox="0 0 12 12"><path d="M7.5 2 3.5 6l4 4"/></svg></button>
-        <button class="arrow" data-go="${isoDay(sel + 7)}" aria-label="다음 주"><svg viewBox="0 0 12 12"><path d="M4.5 2l4 4-4 4"/></svg></button>
-      </div>
-    </div>
-    <div class="week">${cells.join('')}</div>
-  </div>`;
+  const [y, m] = S.month.split('-').map(Number);
+  const shift = (n) => new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 7);
+  const all = cur().games;
+  const can = (ym) => all.length && ym >= all[0].date.slice(0, 7) && ym <= all.at(-1).date.slice(0, 7);
+  const first = dayNum(`${S.month}-01`);
+  const lead = new Date(first * 864e5).getUTCDay();
+  const len = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const cells = Array(lead).fill('<span></span>');
+  for (let i = 0; i < len; i++) { const d = isoDay(first + i); cells.push(dayCell(d, mine.get(d), raw)); }
+  const sel = dayNum(S.date), sun = sel - new Date(S.date + 'T00:00:00Z').getUTCDay();
+  const week = [...Array(7).keys()].map((i) => { const d = isoDay(sun + i); return dayCell(d, mine.get(d), raw); });
+  const arrow = (attr, label, path) => `<button class="arrow" ${attr} aria-label="${label}"><svg viewBox="0 0 12 12"><path d="${path}"/></svg></button>`;
+  const L = 'M7.5 2 3.5 6l4 4', R = 'M4.5 2l4 4-4 4';
+  const month = (n, label, path) => arrow(can(shift(n)) ? `data-cal="${shift(n)}"` : 'disabled', label, path);
+  const heads = WEEK.map((w) => `<span class="dow">${w}</span>`).join('');
+  const jump = S.date !== today() && inSeason(today()) ? `<button class="text" data-go="${today()}">오늘</button>` : '';
+  return `<section class="dates${S.fold ? ' fold' : ''}" aria-label="${S.team} 경기 달력">
+    <div class="full"><div class="dates-head"><h2>${y}년 ${m}월</h2><div class="steps">${jump}${month(-1, '이전 달', L)}${month(1, '다음 달', R)}</div></div>
+      <div class="cal">${heads}${cells.join('')}</div></div>
+    <div class="mini"><div class="dates-head"><h2>${+S.date.slice(0, 4)}년 ${+S.date.slice(5, 7)}월</h2><div class="steps">${jump}${arrow(`data-go="${isoDay(sel - 7)}"`, '지난주', L)}${arrow(`data-go="${isoDay(sel + 7)}"`, '다음 주', R)}</div></div>
+      <div class="cal">${heads}${week.join('')}</div></div>
+    <div class="cal-foot">${S.replay ? '<span></span>' : `<div>${S.index.seasons.map((x) => `<button class="text${x === S.season ? ' now' : ''}" data-season="${x}">${x} 시즌</button>`).join('')}</div>`}
+      <button class="text fold-btn" data-act="fold">${S.fold ? '한 달 보기' : '한 주만 보기'}</button></div>
+  </section>`;
 }
 function result(g, raw) {
   if (!g) return ['', ''];
@@ -168,12 +234,14 @@ function result(g, raw) {
   if (me === null || op === null) return ['', ''];
   return me > op ? ['승', 'win'] : me < op ? ['패', 'lose'] : ['무', ''];
 }
-function dayCell(d, g, raw, head) {
+function dayCell(d, g, raw) {
   const [r, cls] = result(g, raw);
-  const label = `${md(d)} ${wd(d)}요일${g ? `, ${g.opp} ${g.home ? '홈' : '원정'} ${r}` : ', 경기 없음'}`;
-  return `<button class="day${d === S.date ? ' on' : ''}${d === today() ? ' today' : ''}" data-go="${d}" aria-label="${label}" ${d === S.date ? 'aria-current="date"' : ''}>
-    ${head ? `<span class="w">${head}</span>` : ''}<span class="n">${+d.slice(8)}</span>
-    <span class="o">${g ? `${g.home ? '' : '@'}${esc(g.opp)}` : '&nbsp;'}</span><span class="r ${cls}">${r || '&nbsp;'}</span>
+  const st = g && starter(raw.get(g.id), g.home ? 'h' : 'a');
+  const who = g?.status === '취소' ? '' : st?.name || '';
+  const label = `${md(d)} ${wd(d)}요일${g ? `, ${g.opp} ${g.home ? '홈' : '원정'} ${r}${who ? `, 선발 ${st.kind === 'pred' ? '예측 ' : ''}${who}` : ''}` : ', 경기 없음'}`;
+  return `<button class="day${g ? '' : ' off'}${d === S.date ? ' on' : ''}${d === today() ? ' today' : ''}" data-go="${d}" data-pickday aria-label="${esc(label)}" ${d === S.date ? 'aria-current="date"' : ''}>
+    <span class="n">${+d.slice(8)}${r ? `<i class="${cls}">${r}</i>` : ''}</span>
+    <span class="o">${g ? `${g.home ? '' : '@'}${esc(g.opp)}` : '&nbsp;'}</span><span class="s${st?.kind === 'pred' ? ' guess' : ''}">${esc(who) || '&nbsp;'}</span>
   </button>`;
 }
 const inSeason = (d) => { const g = cur().games; return g.length && d >= g[0].date && d <= g.at(-1).date; };
@@ -194,6 +262,7 @@ function gameList(list, sel) {
 
 function duel(g) {
   const a = starter(g, 'a'), h = starter(g, 'h');
+  for (const s of [a, h]) if (s.kind === 'far') s.ranked = farPreds(s.team)[g.id]?.ranked;
   const done = g.status === '종료';
   const half = (s, side) => {
     const l = g[side];
@@ -209,6 +278,7 @@ function duel(g) {
         : '<span class="name none">미정</span>'}
       <span class="tag ${s.kind}">${s.kind === 'none' ? '&nbsp;' : s.label}</span>
       <span class="why">${why || '&nbsp;'}</span>
+      <span class="power">${s.name ? rankText(s.team, g.date, s.name) : s.kind === 'far' ? rotationText(s.team) : ''}</span>
     </div>`;
   };
   return `<div class="duel">${half(a, 'a')}
@@ -220,30 +290,36 @@ function bars(g, a, h) {
   if (!a.ranked && !h.ranked) {
     const open = g.status === '예정' && !a.name && !h.name;
     if (!open) return '';
-    const far = teamGames(games(), S.team).some((x) => x.status === '종료');
-    return `<p class="note">${far ? '열 경기 뒤까지만 예측해요. 날짜가 가까워지면 확률이 나와요.' : '팀마다 5경기를 치르면 예측을 시작해요. 그 전에는 예고 선발만 보여줘요.'}</p>`;
+    return '<p class="note">팀마다 5경기를 치르면 예측을 시작해요. 그 전에는 예고 선발만 보여줘요.</p>';
   }
+  const far = [a, h].some((s) => s.kind === 'far');
   const col = (s) => {
     if (!s.ranked) return `<div class="cands"><p class="fixed">${s.name ? `${esc(s.name)} ${s.label}` : ''}</p></div>`;
-    const rows = s.ranked.filter((x) => x.p >= 0.03).slice(0, 5);
+    const rows = s.ranked.filter((x) => x.p >= 0.03).slice(0, s.kind === 'far' ? 7 : 5);
     return `<div class="cands" style="--team:${TEAMS[s.team][1]}">${rows.map((x) => `<button class="cand${x === s.top ? ' pick' : ''}" ${x.name === OTHER ? 'disabled' : `data-pitcher="${esc(x.name)}" data-team="${s.team}"`}>
       <span class="cn">${esc(x.name)}</span><span class="cp">${pct(x.p)}</span>
       <span class="bar"><i style="width:${Math.max(2, x.p * 100)}%"></i></span>
-      <span class="cw">${reason(x)}${x !== s.top && x.name !== OTHER && x.p > s.top.p ? ', 가까운 다른 날 등판 예상' : ''}</span></button>`).join('')}</div>`;
+      <span class="cw">${far ? warText(s.team, x.name, g.date) : [reason(x), warText(s.team, x.name, g.date)].filter(Boolean).join(', ')}${s.top && x !== s.top && x.name !== OTHER && x.p > s.top.p ? ', 가까운 다른 날 등판 예상' : ''}</span></button>`).join('')}</div>`;
   };
-  return `<section><h3>선발 확률</h3><div class="pair">${col(a)}${col(h)}</div></section>`;
+  return `<section><h3>선발 확률</h3>${far ? '<p class="lead">열 경기 넘게 남아서 한 명을 짚기는 일러요. 지금 로테이션으로 본 후보와 전력만 참고하세요. 로테이션 전력은 팀의 최근 열 경기 선발을 평균 낸 순위예요.</p>' : ''}<div class="pair">${col(a)}${col(h)}</div></section>`;
+}
+
+function warText(team, name, date) {
+  if (name === OTHER) return '';
+  const w = seasonLine(team, name, date).war;
+  return w === null ? '' : `WAR ${w}`;
 }
 
 function compare(g, a, h) {
   if (!a.name && !h.name) return '';
   const x = a.name ? seasonLine(a.team, a.name, g.date) : {}, y = h.name ? seasonLine(h.team, h.name, g.date) : {};
-  const rows = [['선발 등판', 'n', 0], ['이닝', 'ip', 0], ['평균자책점', 'era', -1], ['WHIP', 'whip', -1],
+  const rows = [['WAR (추정)', 'war', 1], ['선발 등판', 'n', 0], ['이닝', 'ip', 0], ['평균자책점', 'era', -1], ['WHIP', 'whip', -1],
     ['FIP', 'fip', -1], ['삼진율', 'k', 1, '%'], ['사사구율', 'bb', -1, '%']];
   const has = ([, k]) => (x[k] ?? null) !== null || (y[k] ?? null) !== null;
   const cell = (v, w, better, u = '') => `<td class="${better && v && w && (better > 0 ? +v > +w : +v < +w) ? 'best' : ''}">${v === null || v === undefined ? '-' : v + u}</td>`;
   return `<section><h3>시즌 기록</h3><table class="vs-table"><thead class="sr"><tr><th>${esc(a.name)}</th><th>항목</th><th>${esc(h.name)}</th></tr></thead><tbody>${rows.filter(has).map(([t, k, b, u]) =>
     `<tr>${cell(x[k], y[k], b, u)}<th scope="row">${t}</th>${cell(y[k], x[k], b, u)}</tr>`).join('')}</tbody></table>
-    <p class="fine">이 경기 전까지의 선발 등판만 계산했어요. WHIP에는 몸에 맞는 공이 포함돼 공식 기록보다 조금 높아요.</p></section>`;
+    <p class="fine">이 경기 전까지의 선발 등판만 계산했어요. WAR은 KBO 기록으로 추정한 값이고 네이버 WAR과 평균 0.2 정도 차이 나요. 전력 순위는 3경기 이상 던진 선발을 9이닝당 WAR로 줄 세운 거예요. WHIP에는 몸에 맞는 공이 포함돼 공식 기록보다 조금 높아요.</p></section>`;
 }
 
 function startTable(team, name, before, n) {
@@ -275,10 +351,9 @@ function viewGame() {
   const sel = list.find((g) => g.id === S.focus) || list[0];
   S.shown = sel;
   const next = games().find((g) => g.date > S.date);
-  const body = sel
-    ? `<div class="cols"><article class="detail">${duel(sel)}</article>${gameList(list, sel)}</div>`
+  const body = sel ? duel(sel)
     : `<div class="empty"><p>${md(S.date)}은 경기가 없어요.</p>${next ? `<button class="btn" data-go="${next.date}">다음 경기일로 (${md(next.date)})</button>` : ''}</div>`;
-  return offseason() + weekStrip() + body;
+  return `${offseason()}<div class="cols">${calendar()}<article class="detail">${body}</article>${sel ? gameList(list, sel) : ''}</div>`;
 }
 function offseason() {
   if (S.replay) return `<p class="banner"><span>2026년 ${md(today())} 시점으로 되돌려 본 화면이에요.</span><button class="text" data-act="leave">나가기</button></p>`;
@@ -342,20 +417,6 @@ function open(html) {
   sheet.innerHTML = `<button class="close" data-act="close" aria-label="닫기"><svg viewBox="0 0 12 12"><path d="M2 2l8 8M10 2l-8 8"/></svg></button>${html}`;
   if (!sheet.open) sheet.showModal();
 }
-function calendar(ym) {
-  const [y, m] = ym.split('-').map(Number);
-  const first = dayNum(`${ym}-01`);
-  const lead = new Date(first * 864e5).getUTCDay();
-  const len = new Date(Date.UTC(y, m, 0)).getUTCDate();
-  const mine = new Map(teamGames(games(), S.team).map((g) => [g.date, g]));
-  const raw = new Map(games().map((g) => [g.id, g]));
-  const shift = (n) => { const d = new Date(Date.UTC(y, m - 1 + n, 1)); return d.toISOString().slice(0, 7); };
-  const cells = Array(lead).fill('<span></span>');
-  for (let i = 0; i < len; i++) { const d = isoDay(first + i); cells.push(dayCell(d, mine.get(d), raw)); }
-  open(`<div class="cal-head"><button class="arrow" data-cal="${shift(-1)}" aria-label="이전 달"><svg viewBox="0 0 12 12"><path d="M7.5 2 3.5 6l4 4"/></svg></button><h2>${y}년 ${m}월</h2><button class="arrow" data-cal="${shift(1)}" aria-label="다음 달"><svg viewBox="0 0 12 12"><path d="M4.5 2l4 4-4 4"/></svg></button></div>
-    <div class="cal">${WEEK.map((w) => `<span class="cw">${w}</span>`).join('')}${cells.join('')}</div>
-    ${S.replay ? '' : `<div class="row seasons">${S.index.seasons.map((s) => `<button class="btn${s === S.season ? ' on' : ''}" data-season="${s}">${s} 시즌</button>`).join('')}</div>`}`);
-}
 function pitcher(team, name) {
   const g = S.shown;
   const before = g?.date ?? '9999';
@@ -364,7 +425,7 @@ function pitcher(team, name) {
   const offDay = cur().off[team]?.[baseName(name)];
   const v = (t, x, u = '') => x === null ? '' : `<div><dt>${t}</dt><dd>${x + u}</dd></div>`;
   open(`<div class="p-head">${logo(team, 'big')}<div><h2>${esc(name)}</h2><p>${team}${offDay ? `, ${slash(offDay)} 1군 말소` : ''}</p></div></div>
-    <dl class="stats">${v('등판', s.n)}${v('이닝', s.ip)}${v('ERA', s.era)}${v('WHIP', s.whip)}${v('FIP', s.fip)}${v('삼진율', s.k, '%')}${v('사사구율', s.bb, '%')}</dl>
+    <dl class="stats">${v('WAR 추정', s.war)}${v('등판', s.n)}${v('이닝', s.ip)}${v('ERA', s.era)}${v('WHIP', s.whip)}${v('FIP', s.fip)}${v('삼진율', s.k, '%')}${v('사사구율', s.bb, '%')}</dl>
     ${startTable(team, name, before, 8)}
     ${can ? `<h3>가정해보기</h3><div class="row"><button class="btn" data-as="start" data-team="${team}" data-name="${esc(name)}">이 경기 선발로</button>
       <button class="btn" data-as="rest" data-team="${team}" data-name="${esc(name)}">10일 휴식</button><button class="btn" data-as="out" data-team="${team}" data-name="${esc(name)}">로테이션에서 제외</button></div>` : ''}`);
@@ -390,8 +451,10 @@ async function route() {
     S.date = /^\d{4}-\d\d-\d\d$/.test(date) ? date : defaultDate();
     await ensureSeason(S.date);
     S.focus = focus || null;
+    S.month = S.date.slice(0, 7);
   }
   await render();
+  jump();
 }
 function defaultDate() {
   const g = cur().games, t = today();
@@ -423,10 +486,15 @@ document.addEventListener('click', async (e) => {
   const b = e.target.closest('button');
   if (!b || b.disabled) return;
   const d = b.dataset;
-  if (d.go) { sheet.close(); return go(d.go, d.focus); }
-  if (d.game) { go(S.date, d.game); if (innerWidth < 900) scrollTo({ top: 0 }); return; }
+  if (d.go) {
+    sheet.close();
+    // 휴대폰에서는 달력이 화면을 거의 채우므로, 날짜를 누르면 그날 경기로 내려준다
+    S.jump = 'pickday' in d && innerWidth < 900 && !S.fold;
+    return d.go === S.date && !d.focus ? jump() : go(d.go, d.focus);
+  }
+  if (d.game) { S.jump = innerWidth < 900; return d.game === S.shown?.id ? jump() : go(S.date, d.game); }
   if (d.pitcher) return pitcher(d.team, d.pitcher);
-  if (d.cal) { await ensureMonth(d.cal); return calendar(d.cal); }
+  if (d.cal) { S.month = d.cal; return render(); }
   if (d.season) { sheet.close(); await loadSeason(+d.season); const g = S.seasons[d.season].games; const t = today(); return go(t >= g[0].date && t <= g.at(-1).date ? t : t < g[0].date ? g[0].date : g.at(-1).date); }
   if (d.rain) return setAssume([...S.assume, { type: '우천취소', team: S.shown.home, date: S.shown.date, local: true }]);
   if (d.unrain) return setAssume(S.assume.filter((c) => !(c.type === '우천취소' && c.date === S.shown.date && [S.shown.away, S.shown.home].includes(c.team))));
@@ -439,19 +507,20 @@ document.addEventListener('click', async (e) => {
     if (d.as === 'rest') return setAssume([...S.assume, { ...c, type: '휴식/말소', date: isoDay(dayNum(today()) + 10) }]);
     return setAssume([...S.assume, { ...c, type: '로테이션 제외' }]);
   }
-  if (d.act === 'calendar') return calendar(S.date.slice(0, 7));
+  if (d.act === 'fold') { S.fold = !S.fold; S.month = S.date.slice(0, 7); store.set('fold', S.fold); return render(); }
   if (d.act === 'close') return sheet.close();
   if (d.act === 'reset') return setAssume([]);
   if (d.act === 'replay') { await loadSeason('replay'); S.replay = true; S.assume = []; cache = {}; return go(today()); }
   if (d.act === 'leave') { S.replay = false; S.assume = []; cache = {}; S.season = S.index.seasons.at(-1); return go(defaultDate()); }
 });
+function jump() {
+  if (!S.jump) return;
+  S.jump = false;
+  $('.detail')?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+}
 function addStart(team, player) {
   const date = S.shown.date;
   setAssume([...S.assume.filter((c) => !(c.type === '선발 지정' && c.team === team && c.date === date)), { type: '선발 지정', team, player, date, local: true }]);
-}
-async function ensureMonth(ym) {
-  const y = +ym.slice(0, 4);
-  if (!S.replay && y !== S.season && S.index.seasons.includes(y)) { S.season = y; await loadSeason(y); S.assume = []; cache = {}; }
 }
 document.addEventListener('submit', (e) => {
   e.preventDefault();

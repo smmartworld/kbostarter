@@ -10,8 +10,8 @@ const src = JSON.parse(readFileSync(new URL(`../web/data/season-${season}.json`,
 const roster = loadRoster(season);
 const yesterday = dayNum(today) - 1;
 const games = src.games
-  // 그 시점에는 아직 없던 추후 편성 경기가 섞이지 않게 두 주 뒤까지만
-  .filter((g) => dayNum(g.date) <= yesterday + 15)
+  // 먼 날짜 예측도 볼 수 있게 6주 뒤까지 담는다 (그때 미편성이던 경기도 일부 섞여 있다)
+  .filter((g) => dayNum(g.date) <= yesterday + 43)
   .map((g) => {
     if (g.date < today) return g;
     const known = g.date === today; // 당일 선발은 예고돼 있었다

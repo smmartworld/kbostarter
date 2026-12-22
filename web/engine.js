@@ -107,12 +107,14 @@ function rng(seed) {
 }
 
 export const MIN_STARTS = 5;
+// 한 경기 멀어질 때마다 로테이션 순서가 흐트러질 확률 (2026시즌 확률 보정으로 정함)
+const DRIFT = 0.05;
 
 /**
  * future: [{ id, day, fixed?: 이름 }] — 예고·지정 선발이 있으면 fixed.
  * 반환: { [id]: { fixed, pick: 대표 이름, ranked: [{ name, p, rest, missed, off }] } | null }
  */
-export function predict(starts, future, ctx, w, { sims = 400, seed = 7 } = {}) {
+export function predict(starts, future, ctx, w, { sims = 400, seed = 7, drift = DRIFT } = {}) {
   const res = {};
   if (starts.length < MIN_STARTS) {
     for (const f of future) res[f.id] = f.fixed ? { fixed: f.fixed, ranked: [] } : null;
@@ -151,11 +153,34 @@ export function predict(starts, future, ctx, w, { sims = 400, seed = 7 } = {}) {
         rest: rest === 'null' ? null : +rest, missed: missed === 'null' ? null : +missed,
         off: ctx.off?.[baseName(name)],
       };
-    }).sort((a, b) => b.p - a.p);
+    });
+    blur(ranked, starts, f.day, ctx, 1 - (1 - drift) ** k);
+    ranked.sort((a, b) => b.p - a.p);
     res[f.id] = { fixed: f.fixed || null, ranked, pick: null };
   });
   choose(future, res);
   return res;
+}
+
+/** 먼 경기일수록 순서보다 최근 20경기의 등판 비중에 가깝게 확률을 고르게 편다. 대체 선발 확률은 그대로 둔다. */
+function blur(ranked, starts, day, ctx, amount) {
+  if (amount <= 0) return;
+  const count = {};
+  let total = 0;
+  for (const s of starts.slice(-20)) {
+    const off = ctx.off?.[baseName(s.sp)];
+    if (ctx.excluded?.has(s.sp) || ctx.absent?.[s.sp] > day || day - off < 10) continue;
+    count[s.sp] = (count[s.sp] || 0) + 1;
+    total++;
+  }
+  if (!total) return;
+  const named = ranked.reduce((t, r) => (r.name === OTHER ? t : t + r.p), 0);
+  for (const r of ranked) if (r.name !== OTHER) r.p *= 1 - amount;
+  for (const [name, n] of Object.entries(count)) {
+    let r = ranked.find((x) => x.name === name);
+    if (!r) ranked.push((r = { name, p: 0, rest: null, missed: null, off: ctx.off?.[baseName(name)] }));
+    r.p += (amount * named * n) / total;
+  }
 }
 
 /**
@@ -232,7 +257,7 @@ export function applyChanges(games, changes) {
 }
 
 /** 한 팀의 앞으로 count 경기 예측. off 는 { 이름: 'YYYY-MM-DD' }. */
-export function forecast(games, team, { off = {}, changes = [], weights, today, count = 10 }) {
+export function forecast(games, team, { off = {}, changes = [], weights, today, count = 10, sims }) {
   const list = teamGames(games, team);
   const starts = startsOf(list);
   const lastDay = starts.length ? starts[starts.length - 1].day : -Infinity;
@@ -252,5 +277,5 @@ export function forecast(games, team, { off = {}, changes = [], weights, today, 
     off: Object.fromEntries(Object.entries(off).map(([n, d]) => [n, dayNum(d)])),
     rained: rainedOut(list, lastDay, Infinity),
   };
-  return predict(starts, future, ctx, weights);
+  return predict(starts, future, ctx, weights, sims ? { sims } : {});
 }

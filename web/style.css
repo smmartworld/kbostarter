@@ -44,27 +44,39 @@ svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width:
 .btn.on { background: var(--my); color: #fff; }
 .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 
-/* 날짜 */
-.dates { margin-top: 14px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+/* 달력 */
+.dates { grid-area: cal; min-width: 0; border-bottom: 1px solid var(--line); padding-bottom: 6px; }
+.dates h2 { font-size: 19px; font-weight: 700; letter-spacing: -.03em; margin: 0; }
 .dates-head { display: flex; justify-content: space-between; align-items: center; min-height: 44px; }
-.month { display: inline-flex; align-items: center; gap: 6px; font-size: 19px; font-weight: 700; letter-spacing: -.03em; min-height: 44px; }
-.steps { display: flex; align-items: center; gap: 4px; }
+.steps { display: flex; align-items: center; }
 .arrow { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; }
+.arrow:disabled { opacity: .25; }
 .arrow svg { width: 15px; height: 15px; }
-.week, .cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
-.day { display: flex; flex-direction: column; align-items: center; padding: 6px 0 5px; border-radius: 12px; line-height: 1.3; min-width: 0; }
-.day .w { font-size: 12px; color: var(--sub); }
-.day .n { font-size: 18px; font-weight: 600; }
-.day .o { font-size: 12px; color: var(--sub); white-space: nowrap; }
-.day .r { font-size: 12px; font-weight: 700; color: var(--sub); }
-.day .r.win { color: var(--win); } .day .r.lose { color: var(--lose); }
-.day.today .n { color: var(--my); font-weight: 800; }
+.cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; }
+.dow { font-size: 12px; color: var(--sub); text-align: center; padding: 2px 0 4px; }
+.day { display: flex; flex-direction: column; align-items: center; padding: 5px 0 6px; border-radius: 10px; line-height: 1.3; min-width: 0; }
+.day > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.day .n { font-size: 15px; font-weight: 600; }
+.day .n i { font-style: normal; font-size: 11px; font-weight: 700; margin-left: 3px; color: var(--sub); }
+.day .n i.win { color: var(--win); } .day .n i.lose { color: var(--lose); }
+.day .o { font-size: 11.5px; color: var(--sub); }
+.day .s { font-size: 12px; font-weight: 600; letter-spacing: -.05em; }
+.day .s.guess { font-weight: 500; color: var(--my); }
+.day.off .n { color: #8b929c; font-weight: 400; }
+.day.today:not(.on) { box-shadow: inset 0 0 0 1.5px var(--my); }
 .day.on { background: var(--my); }
-.day.on span { color: #fff !important; }
+.day.on span, .day.on i { color: #fff !important; }
+.cal-foot { display: flex; justify-content: space-between; align-items: center; min-height: 44px; }
+.cal-foot .text { font-size: 13px; font-weight: 500; color: var(--sub); margin-right: 14px; }
+.cal-foot .text.now { color: var(--ink); font-weight: 700; }
+.cal-foot .fold-btn { margin-right: 0; color: var(--my); font-weight: 600; }
+.mini, .fold .full { display: none; }
+.fold .mini { display: block; }
 
 /* 경기 */
-.cols { display: grid; gap: 36px; padding-top: 24px; }
-.detail { min-width: 0; }
+.cols { display: grid; gap: 28px; padding-top: 12px; grid-template-columns: minmax(0, 1fr); grid-template-areas: 'cal' 'detail' 'games'; }
+.detail { grid-area: detail; min-width: 0; scroll-margin-top: 72px; }
+.games { grid-area: games; min-width: 0; }
 .detail section { margin-top: 36px; }
 .duel { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 8px; align-items: start; }
 .half { display: flex; flex-direction: column; align-items: center; text-align: center; min-width: 0; }
@@ -72,8 +84,9 @@ svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width:
 .half .name { font-size: clamp(25px, 7.4vw, 42px); font-weight: 800; letter-spacing: -.055em; line-height: 1.15; margin-top: 8px; min-height: 44px; max-width: 100%; overflow-wrap: anywhere; text-align: center; }
 .half .name.none { color: #a9afb8; }
 .tag { margin-top: 6px; font-size: 14px; font-weight: 700; color: var(--team); }
-.tag.done, .tag.none { color: var(--sub); font-weight: 500; }
+.tag.done, .tag.none, .tag.far { color: var(--sub); font-weight: 500; }
 .tag.local { color: #8a6100; }
+.power { font-size: 13px; font-weight: 600; margin-top: 2px; }
 .why { font-size: 13px; color: var(--sub); margin-top: 2px; }
 .center { display: flex; flex-direction: column; align-items: center; text-align: center; padding-top: 14px; font-size: 13px; color: var(--sub); }
 .center b { font-size: 28px; font-weight: 700; color: var(--ink); letter-spacing: -.03em; white-space: nowrap; }
@@ -112,7 +125,7 @@ table { border-collapse: collapse; width: 100%; }
 .side b { font-weight: 500; font-size: 12.5px; color: var(--sub); }
 .side.r { flex-direction: row-reverse; text-align: right; }
 .sp { font-weight: 600; white-space: nowrap; }
-.sp.none { color: #8b929c; font-weight: 500; }
+.sp.none, .sp.far { color: #8b929c; font-weight: 500; }
 .sp i { font-style: normal; font-weight: 500; font-size: 12.5px; color: var(--sub); margin-left: 4px; }
 .mid { display: flex; flex-direction: column; text-align: center; font-size: 13px; color: var(--sub); white-space: nowrap; }
 .mid b { font-size: 16px; color: var(--ink); }
@@ -153,16 +166,15 @@ dialog p { color: var(--sub); }
 .p-head { display: flex; gap: 12px; align-items: center; }
 .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px 8px; margin: 18px 0; }
 .stats dt { font-size: 12.5px; color: var(--sub); } .stats dd { font-size: 18px; font-weight: 700; }
-.cal-head { display: flex; align-items: center; justify-content: space-between; margin: 0 40px 8px 0; }
-.cal .cw { font-size: 12px; color: var(--sub); text-align: center; }
-.cal .day .n { font-size: 15px; } .cal .day .o, .cal .day .r { font-size: 11px; }
-.seasons { justify-content: center; }
 form input { flex: 1; min-width: 0; min-height: 42px; border: 1px solid #c5cad1; border-radius: 9px; padding: 0 12px; font-size: 16px; }
 
 .wrap.foot { display: flex; flex-wrap: wrap; gap: 6px 20px; color: var(--sub); font-size: 13px; padding-top: 48px; padding-bottom: calc(32px + env(safe-area-inset-bottom)); }
 
 @media (min-width: 900px) {
-  .cols { grid-template-columns: minmax(0, 1fr) 360px; gap: 64px; }
+  .cols { grid-template: 'detail cal' auto 'detail games' 1fr / minmax(0, 1fr) 390px; gap: 24px 56px; padding-top: 20px; }
+  .detail { padding-top: 12px; }
+  .fold .full { display: block; }
+  .mini, .fold .mini, .fold-btn { display: none !important; }
   .pair { gap: 48px; }
   .duel { gap: 20px; }
   .logo.big { width: 52px; height: 52px; }
