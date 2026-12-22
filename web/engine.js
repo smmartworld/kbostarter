@@ -106,7 +106,7 @@ export const MIN_STARTS = 5;
 
 /**
  * future: [{ id, day, fixed?: 이름 }] — 예고·지정 선발이 있으면 fixed.
- * 반환: { [id]: { fixed, ranked: [{ name, p, rest, missed, off }] } | null }
+ * 반환: { [id]: { fixed, pick: 대표 이름, ranked: [{ name, p, rest, missed, off }] } | null }
  */
 export function predict(starts, future, ctx, w, { sims = 400, seed = 7 } = {}) {
   const res = {};
@@ -148,9 +148,31 @@ export function predict(starts, future, ctx, w, { sims = 400, seed = 7 } = {}) {
         off: ctx.off?.[name],
       };
     }).sort((a, b) => b.p - a.p);
-    res[f.id] = { fixed: f.fixed || null, ranked };
+    res[f.id] = { fixed: f.fixed || null, ranked, pick: null };
   });
+  choose(future, res);
   return res;
+}
+
+/**
+ * 경기마다 대표로 보여줄 한 명을 고른다. 확률이 높은 칸부터 채우되,
+ * 같은 투수가 사흘 이하로 쉬고 두 번 나오는 모순된 조합은 피한다.
+ */
+function choose(future, res) {
+  const used = new Map();
+  const put = (name, day) => used.set(name, [...(used.get(name) || []), day]);
+  const cells = [];
+  for (const f of future) {
+    if (f.fixed) { res[f.id].pick = f.fixed; put(f.fixed, f.day); }
+    else for (const r of res[f.id].ranked) if (r.name !== OTHER) cells.push({ f, r });
+  }
+  cells.sort((a, b) => b.r.p - a.r.p);
+  for (const { f, r } of cells) {
+    if (res[f.id].pick) continue;
+    if ((used.get(r.name) || []).some((d) => Math.abs(d - f.day) <= 4)) continue;
+    res[f.id].pick = r.name;
+    put(r.name, f.day);
+  }
 }
 
 /** 가장 최근 등판 이후 비로 취소된 경기에 예고돼 있던 선발. */

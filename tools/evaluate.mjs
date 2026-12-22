@@ -44,15 +44,18 @@ export function evaluate(games, roster, weightsFor, { from = '', compare = false
       const names = r.ranked.filter((x) => x.name !== OTHER);
       const at = names.findIndex((x) => x.name === c.target.sp);
       s.n++;
-      if (at === 0) s.top1++;
+      const pick = names.find((x) => x.name === r.pick) ?? names[0];
+      const ok = pick?.name === c.target.sp;
+      if (ok) s.top1++;
       if (at >= 0 && at < 3) s.top3++;
       if (compare) {
         if (oldEngine(c.starts, c.future) === c.target.sp) s.old++;
         if (c.starts.at(-5 + ((c.future.length - 1) % 5))?.sp === c.target.sp) s.naive++;
       }
-      const b = bins[BINS.findIndex(([lo, hi]) => (names[0]?.p ?? 0) >= lo && (names[0]?.p ?? 0) < hi)];
-      b.n++; b.p += names[0]?.p ?? 0; if (at === 0) b.hit++;
-      if (h === 2) log.push({ date: c.target.date, team: c.team, opp: c.target.opp, pick: names[0]?.name ?? null, p: +(names[0]?.p ?? 0).toFixed(2), actual: c.target.sp });
+      const p = pick?.p ?? 0;
+      const b = bins[BINS.findIndex(([lo, hi]) => p >= lo && p < hi)];
+      b.n++; b.p += p; if (ok) b.hit++;
+      if (h === 2) log.push({ date: c.target.date, team: c.team, opp: c.target.opp, pick: pick?.name ?? null, p: +p.toFixed(2), actual: c.target.sp });
     }
     byHorizon[h] = s;
   }

@@ -1,4 +1,4 @@
-import { forecast, applyChanges, teamGames, dayNum, isoDay, OTHER } from './engine.js';
+import { forecast, applyChanges, teamGames, startsOf, dayNum, isoDay, OTHER } from './engine.js';
 
 const TEAMS = {
   삼성: ['SS', '#0b5cad'], LG: ['LG', '#c30452'], KT: ['KT', '#1d1d1f'], KIA: ['HT', '#d7142b'], 두산: ['OB', '#1b1f45'],
@@ -95,9 +95,9 @@ function starter(g, side) {
   }
   if (g.status === '취소') return { team, name: null, kind: 'none', label: '취소' };
   const p = preds(team)[g.id];
-  const top = p?.ranked?.find((x) => x.name !== OTHER);
+  const top = p?.ranked?.find((x) => x.name === p.pick);
   if (!top) return { team, name: null, kind: 'none', label: '미정' };
-  return { team, name: top.name, kind: 'pred', p: top.p, label: `예측 ${pct(top.p)}`, ranked: p.ranked };
+  return { team, name: top.name, kind: 'pred', p: top.p, label: `예측 ${pct(top.p)}`, top, ranked: p.ranked };
 }
 
 function reason(x, date) {
@@ -109,7 +109,7 @@ function reason(x, date) {
   }
   if (x.rest !== null) parts.push(`${x.rest}일 휴식`);
   if (x.missed !== null) {
-    if (x.missed === 4) parts.push('5선발 순번');
+    if (x.missed === 4) parts.push('정상 순번');
     else if (x.missed >= 5) parts.push(`${x.missed}경기째 등판 없음`);
   }
   return parts.join(', ');
@@ -182,7 +182,7 @@ function duel(g) {
   const half = (s, side) => {
     const l = g[side];
     const today1 = done && l.ip ? `${esc(l.ip)}이닝 ${l.er ?? 0}자책 ${l.np ?? '-'}구` : '';
-    const top = s.ranked?.find((x) => x.name !== OTHER);
+    const top = s.top;
     const list = s.name ? startsBy(s.team, s.name, g.date) : [];
     const rest = list.length ? dayNum(g.date) - list.at(-1).day - 1 : null;
     const why = done ? today1 : top ? reason(top, g.date) : s.name && rest !== null ? `${rest}일 휴식` : '';
@@ -191,13 +191,13 @@ function duel(g) {
       ${s.name
         ? `<button class="name" data-pitcher="${esc(s.name)}" data-team="${s.team}">${esc(s.name)}</button>`
         : '<span class="name none">미정</span>'}
-      <span class="tag ${s.kind}">${s.label}</span>
+      <span class="tag ${s.kind}">${s.kind === 'none' ? '&nbsp;' : s.label}</span>
       <span class="why">${why || '&nbsp;'}</span>
     </div>`;
   };
   return `<div class="duel">${half(a, 'a')}
     <div class="center">${done || g.status === '노게임' ? `<b>${g.as ?? '-'}<i>:</i>${g.hs ?? '-'}</b>` : '<b class="vs">vs</b>'}<span>${esc(statusText(g))}</span><span>${esc(venue(g.venue))}</span></div>
-    ${half(h, 'h')}</div>${bars(g, a, h)}${compare(g, a, h)}${recent(g, a, h)}`;
+    ${half(h, 'h')}</div>${bars(g, a, h)}${assumeBox(g)}${compare(g, a, h)}${recent(g, a, h)}`;
 }
 
 function bars(g, a, h) {
@@ -210,10 +210,10 @@ function bars(g, a, h) {
   const col = (s) => {
     if (!s.ranked) return `<div class="cands"><p class="fixed">${s.name ? `${esc(s.name)} ${s.label}` : ''}</p></div>`;
     const rows = s.ranked.filter((x) => x.p >= 0.03).slice(0, 5);
-    return `<div class="cands" style="--team:${TEAMS[s.team][1]}">${rows.map((x) => `<button class="cand" ${x.name === OTHER ? 'disabled' : `data-pitcher="${esc(x.name)}" data-team="${s.team}"`}>
+    return `<div class="cands" style="--team:${TEAMS[s.team][1]}">${rows.map((x) => `<button class="cand${x === s.top ? ' pick' : ''}" ${x.name === OTHER ? 'disabled' : `data-pitcher="${esc(x.name)}" data-team="${s.team}"`}>
       <span class="cn">${esc(x.name)}</span><span class="cp">${pct(x.p)}</span>
       <span class="bar"><i style="width:${Math.max(2, x.p * 100)}%"></i></span>
-      <span class="cw">${reason(x, g.date)}</span></button>`).join('')}</div>`;
+      <span class="cw">${reason(x, g.date)}${x !== s.top && x.name !== OTHER && x.p > s.top.p ? ', 가까운 다른 날 등판 예상' : ''}</span></button>`).join('')}</div>`;
   };
   return `<section><h3>선발 확률</h3><div class="pair">${col(a)}${col(h)}</div></section>`;
 }
@@ -224,8 +224,9 @@ function compare(g, a, h) {
   const old = cur().season === 2026;
   const rows = [['선발 등판', 'n', 0], ['이닝', 'ip', 0], ['평균자책점', 'era', -1], [old ? 'WHIP (사구 포함)' : 'WHIP', 'whip', -1],
     ['FIP', 'fip', -1], ['삼진율', 'k', 1, '%'], ['볼넷율', 'bb', -1, '%'], ['WAR', 'war', 1]];
+  const has = ([, k]) => (x[k] ?? null) !== null || (y[k] ?? null) !== null;
   const cell = (v, w, better, u = '') => `<td class="${better && v && w && (better > 0 ? +v > +w : +v < +w) ? 'best' : ''}">${v === null || v === undefined ? '-' : v + u}</td>`;
-  return `<section><h3>시즌 기록</h3><table class="vs-table"><thead class="sr"><tr><th>${esc(a.name)}</th><th>항목</th><th>${esc(h.name)}</th></tr></thead><tbody>${rows.map(([t, k, b, u]) =>
+  return `<section><h3>시즌 기록</h3><table class="vs-table"><thead class="sr"><tr><th>${esc(a.name)}</th><th>항목</th><th>${esc(h.name)}</th></tr></thead><tbody>${rows.filter(has).map(([t, k, b, u]) =>
     `<tr>${cell(x[k], y[k], b, u)}<th scope="row">${t}</th>${cell(y[k], x[k], b, u)}</tr>`).join('')}</tbody></table>
     <p class="fine">등판·이닝·평균자책점·WHIP는 이 경기 전까지의 선발 등판 기준, 나머지는 시즌 전체 기준이에요.</p></section>`;
 }
@@ -244,7 +245,8 @@ function recent(g, a, h) {
 
 function assumeBox(g) {
   if (g.assumed) return `<section class="what"><h3>가정해보기</h3><button class="btn" data-unrain="${g.id}">취소 가정 되돌리기</button></section>`;
-  if (g.status !== '예정' || g.date < today()) return '';
+  const known = [g.away, g.home].some((t) => preds(t)[g.id]?.ranked.length || (g.status === '예정' && startsOf(teamGames(games(), t)).length >= 5));
+  if (g.status !== '예정' || g.date < today() || !known) return '';
   return `<section class="what"><h3>가정해보기</h3>
     <p>이 경기가 취소되거나 선발이 바뀌면 뒤 경기 예측이 어떻게 달라지는지 볼 수 있어요. 투수 이름을 누르면 휴식이나 제외도 가정할 수 있어요.</p>
     <div class="row"><button class="btn" data-rain="${g.id}">우천취소로 가정</button>
@@ -259,7 +261,7 @@ function viewGame() {
   S.shown = sel;
   const next = games().find((g) => g.date > S.date);
   const body = sel
-    ? `<div class="cols"><article class="detail">${duel(sel)}${assumeBox(sel)}</article>${gameList(list, sel)}</div>`
+    ? `<div class="cols"><article class="detail">${duel(sel)}</article>${gameList(list, sel)}</div>`
     : `<div class="empty"><p>${md(S.date)}은 경기가 없어요.</p>${next ? `<button class="btn" data-go="${next.date}">다음 경기일로 (${md(next.date)})</button>` : ''}</div>`;
   return offseason() + weekStrip() + body;
 }
@@ -345,7 +347,7 @@ function pitcher(team, name) {
   const s = seasonLine(team, name, before);
   const can = g && g.status === '예정' && g.date >= today() && (g.away === team || g.home === team);
   const offDay = cur().off[team]?.[name];
-  const v = (t, x, u = '') => `<div><dt>${t}</dt><dd>${x === null ? '-' : x + u}</dd></div>`;
+  const v = (t, x, u = '') => x === null ? '' : `<div><dt>${t}</dt><dd>${x + u}</dd></div>`;
   open(`<div class="p-head">${logo(team, 'big')}<div><h2>${esc(name)}</h2><p>${team}${offDay ? `, ${slash(offDay)} 1군 말소` : ''}</p></div></div>
     <dl class="stats">${v('등판', s.n)}${v('이닝', s.ip)}${v('ERA', s.era)}${v('WHIP', s.whip)}${v('FIP', s.fip)}${v('삼진율', s.k, '%')}${v('볼넷율', s.bb, '%')}${v('WAR', s.war)}</dl>
     ${startTable(team, name, before, 8)}

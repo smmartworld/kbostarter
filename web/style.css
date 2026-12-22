@@ -84,11 +84,11 @@ svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width:
 .pair h4 { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 700; margin-bottom: 4px; }
 .cand { display: grid; grid-template-columns: 1fr auto; width: 100%; padding: 9px 0; row-gap: 4px; }
 .cn { font-weight: 600; } .cp { font-weight: 600; color: var(--sub); }
-.cand:first-child .cp { color: var(--team); font-weight: 800; }
+.cand.pick .cp { color: var(--team); font-weight: 800; }
 .cand:disabled .cn { color: var(--sub); font-weight: 500; }
 .bar { grid-column: 1 / -1; height: 6px; background: var(--field); border-radius: 3px; overflow: hidden; }
 .bar i { display: block; height: 100%; background: #b8bec7; border-radius: 3px; }
-.cand:first-child .bar i { background: var(--team); }
+.cand.pick .bar i { background: var(--team); }
 .cands .cw { grid-column: 1 / -1; font-size: 12.5px; color: var(--sub); line-height: 1.4; }
 .fixed { color: var(--sub); padding: 9px 0; }
 table { border-collapse: collapse; width: 100%; }
@@ -159,7 +159,7 @@ dialog p { color: var(--sub); }
 .seasons { justify-content: center; }
 form input { flex: 1; min-width: 0; min-height: 42px; border: 1px solid #c5cad1; border-radius: 9px; padding: 0 12px; font-size: 16px; }
 
-.foot { display: flex; flex-wrap: wrap; gap: 6px 20px; color: var(--sub); font-size: 13px; padding-top: 48px; padding-bottom: calc(32px + env(safe-area-inset-bottom)); }
+.wrap.foot { display: flex; flex-wrap: wrap; gap: 6px 20px; color: var(--sub); font-size: 13px; padding-top: 48px; padding-bottom: calc(32px + env(safe-area-inset-bottom)); }
 
 @media (min-width: 900px) {
   .cols { grid-template-columns: minmax(0, 1fr) 360px; gap: 64px; }
@@ -168,7 +168,7 @@ form input { flex: 1; min-width: 0; min-height: 42px; border: 1px solid #c5cad1;
   .logo.big { width: 52px; height: 52px; }
 }
 @media (max-width: 480px) {
-  .wrap { padding: 0 16px; }
+  .wrap { padding-left: 16px; padding-right: 16px; }
   .top .wrap { gap: 16px; }
   .tabs { gap: 14px; }
   .brand { font-size: 17px; }
