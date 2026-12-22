@@ -1,0 +1,51 @@
+name: 데이터 갱신
+
+on:
+  schedule:
+    # 한국시간 오전 9시 ~ 다음 날 새벽 1시, 매시 17분
+    - cron: '17 0-16 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['collector/**', 'tools/**', 'web/engine.js', 'web/model.json']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: data
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: pip install -q requests==2.32.3
+      - name: 일정·결과·선발
+        run: python collector/games.py
+      # 아래 두 단계는 실패해도 기존 데이터로 계속 진행한다
+      - name: 1군 등록 명단
+        run: python collector/roster.py
+        continue-on-error: true
+      - name: 투수 시즌 기록
+        run: python collector/pitchers.py
+        continue-on-error: true
+      - name: 화면용 데이터
+        run: node tools/build.mjs
+      - name: 저장
+        run: |
+          git config user.name "GitHub Action Bot"
+          git config user.email "action@github.com"
+          git add data web/data
+          git diff --staged --quiet && exit 0
+          git commit -qm "데이터 갱신"
+          git pull --rebase -q
+          git push

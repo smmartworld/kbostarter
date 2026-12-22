@@ -68,21 +68,17 @@ export function fit(samples, l2 = 1, iters = 400) {
   return [...w].map((x) => Math.round(x * 1000) / 1000);
 }
 
-export function samples(cs, { rainedKnown = true } = {}) {
+export function samples(cs) {
   return cs.map((c) => {
-    const cand = candidates(c.starts, c.target.day, { off: c.off, rained: rainedKnown ? c.rained : null });
-    let y = cand.findIndex((x) => x.name === c.target.sp);
-    if (y < 0) y = cand.length - 1; // OTHER
-    return { X: cand.map((x) => x.x), y };
+    const cand = candidates(c.starts, c.target.day, { off: c.off, rained: c.rained });
+    const i = cand.findIndex((x) => x.name === c.target.sp);
+    return { X: cand.map((x) => x.x), y: i < 0 ? cand.length - 1 : i }; // 후보에 없으면 대체 선발
   });
 }
 
-/** h경기 뒤를 학습할 때 쓰는 표본: 사이 경기 결과는 실제로 채우고 명단만 h경기 전 것을 쓴다. */
-export function staleSamples(games, roster, h) {
-  const near = new Map(cases(games, roster, 1).map((c) => [c.team + c.target.id, c]));
-  return samples(cases(games, roster, h).flatMap((c) => {
-    const n = near.get(c.team + c.target.id);
-    return n ? [{ ...n, off: c.off }] : [];
-  }));
-}
+// 학습한 그대로 쓰면 확률이 실제 적중률보다 높게 나와서 조금 낮춘다 (evaluate.mjs 로 확인)
+const TEMPERATURE = 0.8;
+export const train = (games, roster) =>
+  fit(samples(cases(games, roster, 1))).map((x) => Math.round(x * TEMPERATURE * 1000) / 1000);
+
 export { OTHER, dayNum };

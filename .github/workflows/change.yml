@@ -1,0 +1,56 @@
+name: 선발 변동 등록
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 작업
+        type: choice
+        options: [등록, 삭제]
+      team:
+        description: 팀
+        type: choice
+        options: [삼성, LG, KT, KIA, 두산, 한화, NC, 롯데, SSG, 키움]
+      type:
+        description: 유형
+        type: choice
+        options: [선발 지정, 휴식/말소, 로테이션 제외, 우천취소, 노게임]
+      player:
+        description: 선수 이름 (우천취소는 비워두기)
+        required: false
+      date:
+        description: 날짜 (예 2027-04-01, 휴식/말소는 복귀 예정일)
+        required: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: data
+  cancel-in-progress: false
+
+jobs:
+  change:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - env:
+          ACTION: ${{ inputs.action }}
+          TEAM: ${{ inputs.team }}
+          TYPE: ${{ inputs.type }}
+          PLAYER: ${{ inputs.player }}
+          DATE: ${{ inputs.date }}
+        run: python3 collector/overrides.py
+      - run: node tools/build.mjs
+      - run: |
+          git config user.name "GitHub Action Bot"
+          git config user.email "action@github.com"
+          git add data web/data
+          git diff --staged --quiet && exit 0
+          git commit -qm "선발 변동 반영"
+          git pull --rebase -q
+          git push

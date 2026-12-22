@@ -72,7 +72,7 @@ export function candidates(starts, day, ctx) {
     // 비로 밀린 선발은 그 뒤로 아직 못 던졌을 때만 의미가 있다
     if (ctx.rained && ctx.rained.sp === name && ctx.rained.day > e.day) x.push(17, 1);
     const off = ctx.off?.[name];
-    if (off !== undefined) x.push(day - off < 10 ? 18 : 19, 1);
+    if (off !== undefined) x.push(day - off < 10 ? 18 : 19, 1); // 말소되면 10일간 재등록 불가
     out.push({ name, rest, missed, off, x });
   }
   out.push({ name: OTHER, rest: null, missed: null, x: [20, 1] });
@@ -160,16 +160,62 @@ export function rainedOut(list, afterDay, throughDay) {
   return g ? { day: g.day, sp: g.sp } : null;
 }
 
-/** 날짜별 명단에서, day 시점에 1군에 없는 투수와 빠진 날짜를 구한다. */
+/** 날짜별 명단에서, day 시점에 1군에 없는 투수 → 빠진 날짜. */
 export function offRoster(roster, team, day) {
   const days = Object.keys(roster).filter((d) => dayNum(d) <= day && roster[d][team]).sort();
-  if (!days.length) return {};
-  const now = new Set(roster[days[days.length - 1]][team]);
   const off = {};
-  for (let i = days.length - 2; i >= 0; i--) {
-    for (const n of roster[days[i]][team]) {
-      if (!now.has(n) && off[n] === undefined) off[n] = dayNum(days[i + 1]);
-    }
+  let prev = null;
+  for (const d of days) {
+    const now = new Set(roster[d][team]);
+    if (prev) for (const n of prev) if (!now.has(n)) off[n] = dayNum(d);
+    for (const n of now) delete off[n];
+    prev = now;
   }
   return off;
+}
+
+const inGame = (g, team) => g.away === team || g.home === team;
+
+/**
+ * 선발 변동 목록을 일정에 반영한다. 원본은 바꾸지 않는다.
+ * 항목: { team, type, player, date }  type 은 선발 지정·휴식/말소·로테이션 제외·우천취소·노게임
+ * local 이 true 인 항목(화면의 가정해보기)은 예고 선발보다 우선한다.
+ */
+export function applyChanges(games, changes) {
+  if (!changes.length) return games;
+  return games.map((g) => {
+    let out = g;
+    for (const c of changes) {
+      if (c.date !== g.date || !inGame(g, c.team) || g.status === '종료') continue;
+      const side = g.away === c.team ? 'a' : 'h';
+      if (c.type === '우천취소') out = { ...out, status: '취소', assumed: !!c.local };
+      else if (c.type === '노게임') out = { ...out, status: '노게임', [side]: { ...out[side], sp: c.player } };
+      else if (c.type === '선발 지정' && (c.local || !out[side].sp)) out = { ...out, [side]: { ...out[side], sp: c.player, set: c.local ? 'local' : 'admin' } };
+    }
+    return out;
+  });
+}
+
+/** 한 팀의 앞으로 count 경기 예측. off 는 { 이름: 'YYYY-MM-DD' }. */
+export function forecast(games, team, { off = {}, changes = [], weights, today, count = 10 }) {
+  const list = teamGames(games, team);
+  const starts = startsOf(list);
+  const lastDay = starts.length ? starts[starts.length - 1].day : -Infinity;
+  const now = dayNum(today);
+  const future = list
+    .filter((g) => (g.status === '예정' || g.status === '진행') && g.day > lastDay - 1 && g.day >= now - 1)
+    .slice(0, count)
+    .map((g) => ({ id: g.id, day: g.day, fixed: g.sp || undefined }));
+  const absent = {}, excluded = new Set();
+  for (const c of changes) {
+    if (c.team !== team) continue;
+    if (c.type === '휴식/말소') absent[c.player] = Math.max(absent[c.player] ?? 0, dayNum(c.date));
+    if (c.type === '로테이션 제외') excluded.add(c.player);
+  }
+  const ctx = {
+    absent, excluded,
+    off: Object.fromEntries(Object.entries(off).map(([n, d]) => [n, dayNum(d)])),
+    rained: rainedOut(list, lastDay, Infinity),
+  };
+  return predict(starts, future, ctx, weights);
 }
