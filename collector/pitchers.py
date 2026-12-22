@@ -38,6 +38,8 @@ def fetch(season):
     for page in range(1, 6):
         res = requests.get(URL.format(season=season, page=page), timeout=15,
                            headers={"User-Agent": UA, "Referer": "https://m.sports.naver.com/"})
+        if page > 1 and not res.ok:
+            break
         res.raise_for_status()
         rows = (res.json().get("result") or {}).get("seasonPlayerStats") or []
         fresh = [p for p in rows if (p.get("playerId"), p.get("playerName"), team_of(p)) not in seen]

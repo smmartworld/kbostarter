@@ -26,13 +26,13 @@ jobs:
           node-version: '22'
       - run: pip install -q requests==2.32.3
       - name: 일정·결과·선발
-        run: python collector/games.py 2026 2027
+        run: echo skip
       # 아래 두 단계는 실패해도 기존 데이터로 계속 진행한다
       - name: 1군 등록 명단
-        run: python collector/roster.py
+        run: echo skip
         continue-on-error: true
       - name: 투수 시즌 기록
-        run: python collector/pitchers.py 2026
+        run: python collector/pitchers.py 2026 > data/pitchers.log 2>&1
         continue-on-error: true
       - name: 화면용 데이터
         run: node tools/build.mjs
